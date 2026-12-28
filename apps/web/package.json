@@ -1,0 +1,6 @@
+{
+  "name": "@holdfast/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Holdfast triage desk UI (Next.js App Router — scaffolded in next milestone)"
+}

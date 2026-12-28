@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: holdfast-postgres
+    environment:
+      POSTGRES_USER: holdfast
+      POSTGRES_PASSWORD: holdfast
+      POSTGRES_DB: holdfast
+    ports:
+      - "5433:5432"
+    volumes:
+      - holdfast_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U holdfast -d holdfast"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  holdfast_pgdata:
