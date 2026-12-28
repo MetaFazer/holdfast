@@ -86,6 +86,38 @@ export interface DeliveryDTO {
   updated_at: string;
 }
 
+export type EventOverallStatus = 'needs_attention' | 'retrying' | 'pending' | 'in_flight' | 'delivered';
+
+export interface EventDeliverySummaryDTO {
+  id: string;
+  event_id: string;
+  destination_id: string;
+  destination_slug: string;
+  destination_name: string;
+  status: DeliveryStatus;
+  attempt_count: number;
+  max_attempts: number;
+  next_attempt_at: string;
+  last_http_status: number | null;
+  last_error_message: string | null;
+  outage_id: string | null;
+  delivered_at: string | null;
+  updated_at: string;
+  attempts?: DeliveryAttemptDTO[];
+}
+
+export interface EventListItemDTO extends EventDTO {
+  overall_status: EventOverallStatus;
+  deliveries: EventDeliverySummaryDTO[];
+}
+
+export interface EventStatusCountsDTO {
+  all: number;
+  needs_attention: number;
+  retrying: number;
+  delivered: number;
+}
+
 export interface OutageDTO {
   id: string;
   destination_id: string;
@@ -106,6 +138,10 @@ export interface OutageDTO {
   pending_deliveries?: number;
   retrying_deliveries?: number;
   in_flight_deliveries?: number;
+  affected_customers_count?: number;
+  affected_amount_cents?: number;
+  affected_currency?: string | null;
+  affected_sources?: string[];
 }
 
 export interface OverviewDTO {

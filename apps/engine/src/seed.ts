@@ -27,7 +27,9 @@ export async function seedDatabase(pool: DbPool, publicUrl: string): Promise<See
         `
         INSERT INTO sources (slug, display_name, enabled)
         VALUES ($1, $2, true)
-        ON CONFLICT (slug) DO UPDATE SET display_name = EXCLUDED.display_name
+        ON CONFLICT (slug) DO UPDATE SET
+          display_name = EXCLUDED.display_name,
+          enabled = true
         RETURNING id, slug
         `,
         [source.slug, source.display_name],
@@ -64,12 +66,17 @@ export async function seedDatabase(pool: DbPool, publicUrl: string): Promise<See
       const res = await client.query<{ id: string; slug: string; name: string }>(
         `
         INSERT INTO destinations (
-          slug, name, target_url, timeout_ms, max_concurrency, mock_mode, enabled
+          slug, name, target_url, timeout_ms, max_concurrency, mock_mode, enabled, health_state, consecutive_failures
         )
-        VALUES ($1, $2, $3, $4, $5, $6, true)
+        VALUES ($1, $2, $3, $4, $5, $6, true, 'healthy', 0)
         ON CONFLICT (slug) DO UPDATE SET
           name = EXCLUDED.name,
-          target_url = EXCLUDED.target_url
+          target_url = EXCLUDED.target_url,
+          mock_mode = EXCLUDED.mock_mode,
+          enabled = true,
+          health_state = 'healthy',
+          consecutive_failures = 0,
+          updated_at = now()
         RETURNING id, slug, name
         `,
         [dest.slug, dest.name, dest.target_url, dest.timeout_ms, dest.max_concurrency, dest.mock_mode],

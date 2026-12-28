@@ -3,7 +3,11 @@ import {
   DESTINATION_MOCK_MODES,
   OUTAGE_STATUSES,
   SOURCE_SLUGS,
+  type DeliveryAttemptDTO,
   type DeliveryStatus,
+  type EventDeliverySummaryDTO,
+  type EventOverallStatus,
+  type EventStatusCountsDTO,
   type OverviewDTO,
   type SourceSlug,
 } from '@holdfast/shared';
@@ -19,7 +23,7 @@ import {
   replayOutage,
   replaySingleDelivery,
 } from '../replay/service.js';
-import { generateSimulatedWebhook } from './simulator.js';
+import { generateSimulatedWebhook, nextSimulatorIndex } from './simulator.js';
 
 const UUID_SCHEMA = z.string().uuid();
 
@@ -136,23 +140,58 @@ const OUTAGE_SELECT_SQL = `
     COALESCE(stats.dead_letter_deliveries, 0)::int AS dead_letter_deliveries,
     COALESCE(stats.pending_deliveries, 0)::int AS pending_deliveries,
     COALESCE(stats.retrying_deliveries, 0)::int AS retrying_deliveries,
-    COALESCE(stats.in_flight_deliveries, 0)::int AS in_flight_deliveries
+    COALESCE(stats.in_flight_deliveries, 0)::int AS in_flight_deliveries,
+    COALESCE(stats.affected_customers_count, 0)::int AS affected_customers_count,
+    COALESCE(stats.affected_amount_cents, 0)::bigint::text AS affected_amount_cents_raw,
+    stats.affected_currency,
+    COALESCE(stats.affected_sources, '{}'::text[]) AS affected_sources
   FROM outages o
   JOIN destinations d ON d.id = o.destination_id
   LEFT JOIN (
     SELECT
-      outage_id,
+      del.outage_id,
       COUNT(*) AS total_deliveries,
-      COUNT(*) FILTER (WHERE status = 'delivered') AS delivered_deliveries,
-      COUNT(*) FILTER (WHERE status = 'dead_letter') AS dead_letter_deliveries,
-      COUNT(*) FILTER (WHERE status = 'pending') AS pending_deliveries,
-      COUNT(*) FILTER (WHERE status = 'retrying') AS retrying_deliveries,
-      COUNT(*) FILTER (WHERE status = 'in_flight') AS in_flight_deliveries
-    FROM deliveries
-    WHERE outage_id IS NOT NULL
-    GROUP BY outage_id
+      COUNT(*) FILTER (WHERE del.status = 'delivered') AS delivered_deliveries,
+      COUNT(*) FILTER (WHERE del.status = 'dead_letter') AS dead_letter_deliveries,
+      COUNT(*) FILTER (WHERE del.status = 'pending') AS pending_deliveries,
+      COUNT(*) FILTER (WHERE del.status = 'retrying') AS retrying_deliveries,
+      COUNT(*) FILTER (WHERE del.status = 'in_flight') AS in_flight_deliveries,
+      COUNT(DISTINCT e.customer_email) FILTER (WHERE e.customer_email IS NOT NULL) AS affected_customers_count,
+      COALESCE(SUM(e.amount_cents) FILTER (WHERE e.amount_cents IS NOT NULL), 0) AS affected_amount_cents,
+      MIN(e.currency) FILTER (WHERE e.currency IS NOT NULL) AS affected_currency,
+      ARRAY_AGG(DISTINCT s.slug) AS affected_sources
+    FROM deliveries del
+    JOIN events e ON e.id = del.event_id
+    JOIN sources s ON s.id = e.source_id
+    WHERE del.outage_id IS NOT NULL
+    GROUP BY del.outage_id
   ) stats ON stats.outage_id = o.id
 `;
+
+function mapOutageRow(row: Record<string, unknown>): Record<string, unknown> {
+  const { affected_amount_cents_raw, ...rest } = row;
+  return {
+    ...rest,
+    affected_amount_cents:
+      affected_amount_cents_raw != null ? Number(affected_amount_cents_raw) : 0,
+  };
+}
+
+function mapEventRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...row,
+    amount_cents: row['amount_cents'] != null ? Number(row['amount_cents']) : null,
+  };
+}
+
+function deriveOverallStatus(deliveries: Array<{ status: DeliveryStatus }>): EventOverallStatus {
+  if (deliveries.length === 0) return 'delivered';
+  if (deliveries.some((d) => d.status === 'dead_letter')) return 'needs_attention';
+  if (deliveries.some((d) => d.status === 'retrying')) return 'retrying';
+  if (deliveries.some((d) => d.status === 'in_flight')) return 'in_flight';
+  if (deliveries.some((d) => d.status === 'pending')) return 'pending';
+  return 'delivered';
+}
 
 export function createApiRoutes(pool: DbPool): Hono {
   const app = new Hono();
@@ -183,11 +222,13 @@ export function createApiRoutes(pool: DbPool): Hono {
       (o) => o.status === 'open' || o.status === 'replaying',
     ).length;
 
+    const mappedOutages = outagesRes.rows.map((r) => mapOutageRow(r as Record<string, unknown>));
+
     const overview: OverviewDTO = {
       delivery_counts,
       active_outages_count: activeOutages,
       destinations: destsRes.rows,
-      recent_outages: outagesRes.rows,
+      recent_outages: mappedOutages as unknown as OverviewDTO['recent_outages'],
     };
 
     return c.json(overview);
@@ -205,26 +246,68 @@ export function createApiRoutes(pool: DbPool): Hono {
   app.get('/events', async (c) => {
     const q = c.req.query('q')?.trim().toLowerCase() ?? '';
     const source = c.req.query('source')?.trim().toLowerCase() ?? '';
+    const statusFilter = c.req.query('status')?.trim().toLowerCase() ?? 'all';
     const limit = parseLimit(c.req.query('limit'), 50);
     const offset = parseOffset(c.req.query('offset'));
 
-    const conditions: string[] = [];
-    const params: unknown[] = [];
+    const baseConditions: string[] = [];
+    const baseParams: unknown[] = [];
 
     if (q.length > 0) {
-      params.push(`%${q}%`);
-      conditions.push(`e.search_text ILIKE $${params.length}`);
+      baseParams.push(`%${q}%`);
+      baseConditions.push(`e.search_text ILIKE $${baseParams.length}`);
     }
 
-    if (source.length > 0) {
-      params.push(source);
-      conditions.push(`s.slug = $${params.length}`);
+    if (source.length > 0 && source !== 'all') {
+      baseParams.push(source);
+      baseConditions.push(`s.slug = $${baseParams.length}`);
     }
 
-    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    params.push(limit, offset);
+    const baseWhere = baseConditions.length > 0 ? `WHERE ${baseConditions.join(' AND ')}` : '';
 
-    const res = await pool.query(
+    // Compute real per-event status filter counts under current search + source scope
+    const countsSql = `
+      WITH classified AS (
+        SELECT
+          e.id,
+          CASE
+            WHEN BOOL_OR(del.status = 'dead_letter') THEN 'needs_attention'
+            WHEN BOOL_OR(del.status IN ('retrying', 'pending', 'in_flight')) THEN 'retrying'
+            ELSE 'delivered'
+          END AS bucket
+        FROM events e
+        JOIN sources s ON s.id = e.source_id
+        LEFT JOIN deliveries del ON del.event_id = e.id
+        ${baseWhere}
+        GROUP BY e.id
+      )
+      SELECT
+        COUNT(*)::int AS all,
+        COUNT(*) FILTER (WHERE bucket = 'needs_attention')::int AS needs_attention,
+        COUNT(*) FILTER (WHERE bucket = 'retrying')::int AS retrying,
+        COUNT(*) FILTER (WHERE bucket = 'delivered')::int AS delivered
+      FROM classified
+    `;
+
+    const countsRes = await pool.query<EventStatusCountsDTO>(countsSql, baseParams);
+    const counts: EventStatusCountsDTO = countsRes.rows[0] ?? {
+      all: 0,
+      needs_attention: 0,
+      retrying: 0,
+      delivered: 0,
+    };
+
+    let statusHaving = '';
+    if (statusFilter === 'needs_attention') {
+      statusHaving = `HAVING BOOL_OR(del.status = 'dead_letter')`;
+    } else if (statusFilter === 'retrying') {
+      statusHaving = `HAVING NOT COALESCE(BOOL_OR(del.status = 'dead_letter'), false) AND BOOL_OR(del.status IN ('retrying', 'pending', 'in_flight'))`;
+    } else if (statusFilter === 'delivered') {
+      statusHaving = `HAVING NOT COALESCE(BOOL_OR(del.status IN ('dead_letter', 'retrying', 'pending', 'in_flight')), false)`;
+    }
+
+    const listParams = [...baseParams, limit, offset];
+    const eventsRes = await pool.query<Record<string, unknown>>(
       `
       SELECT
         e.id,
@@ -241,14 +324,63 @@ export function createApiRoutes(pool: DbPool): Hono {
         e.received_at
       FROM events e
       JOIN sources s ON s.id = e.source_id
-      ${where}
+      LEFT JOIN deliveries del ON del.event_id = e.id
+      ${baseWhere}
+      GROUP BY e.id, s.slug
+      ${statusHaving}
       ORDER BY e.received_at DESC
-      LIMIT $${params.length - 1} OFFSET $${params.length}
+      LIMIT $${listParams.length - 1} OFFSET $${listParams.length}
       `,
-      params,
+      listParams,
     );
 
-    return c.json({ events: res.rows, limit, offset });
+    const eventIds = eventsRes.rows.map((r) => String(r['id']));
+    const deliveriesByEvent = new Map<string, EventDeliverySummaryDTO[]>();
+
+    if (eventIds.length > 0) {
+      const delRes = await pool.query<EventDeliverySummaryDTO>(
+        `
+        SELECT
+          del.id,
+          del.event_id,
+          del.destination_id,
+          d.slug AS destination_slug,
+          d.name AS destination_name,
+          del.status,
+          del.attempt_count,
+          del.max_attempts,
+          del.next_attempt_at,
+          del.last_http_status,
+          del.last_error_message,
+          del.outage_id,
+          del.delivered_at,
+          del.updated_at
+        FROM deliveries del
+        JOIN destinations d ON d.id = del.destination_id
+        WHERE del.event_id = ANY($1::uuid[])
+        ORDER BY d.name ASC
+        `,
+        [eventIds],
+      );
+
+      for (const del of delRes.rows) {
+        const list = deliveriesByEvent.get(del.event_id) ?? [];
+        list.push(del);
+        deliveriesByEvent.set(del.event_id, list);
+      }
+    }
+
+    const events = eventsRes.rows.map((row) => {
+      const id = String(row['id']);
+      const deliveries = deliveriesByEvent.get(id) ?? [];
+      return {
+        ...mapEventRow(row),
+        overall_status: deriveOverallStatus(deliveries),
+        deliveries,
+      };
+    });
+
+    return c.json({ events, counts, limit, offset });
   });
 
   app.get('/events/:id', async (c) => {
@@ -257,7 +389,7 @@ export function createApiRoutes(pool: DbPool): Hono {
       return c.json({ error: 'Invalid event ID' }, 400);
     }
 
-    const eventRes = await pool.query(
+    const eventRes = await pool.query<Record<string, unknown>>(
       `
       SELECT
         e.id,
@@ -279,17 +411,28 @@ export function createApiRoutes(pool: DbPool): Hono {
       [id],
     );
 
-    const event = eventRes.rows[0];
-    if (!event) {
+    const eventRow = eventRes.rows[0];
+    if (!eventRow) {
       return c.json({ error: 'Event not found' }, 404);
     }
 
-    const deliveriesRes = await pool.query(
+    const deliveriesRes = await pool.query<EventDeliverySummaryDTO>(
       `
       SELECT
-        del.*,
+        del.id,
+        del.event_id,
+        del.destination_id,
         d.slug AS destination_slug,
-        d.name AS destination_name
+        d.name AS destination_name,
+        del.status,
+        del.attempt_count,
+        del.max_attempts,
+        del.next_attempt_at,
+        del.last_http_status,
+        del.last_error_message,
+        del.outage_id,
+        del.delivered_at,
+        del.updated_at
       FROM deliveries del
       JOIN destinations d ON d.id = del.destination_id
       WHERE del.event_id = $1
@@ -298,7 +441,47 @@ export function createApiRoutes(pool: DbPool): Hono {
       [id],
     );
 
-    return c.json({ event, deliveries: deliveriesRes.rows });
+    const deliveryIds = deliveriesRes.rows.map((d) => d.id);
+    const attemptsByDelivery = new Map<string, DeliveryAttemptDTO[]>();
+
+    if (deliveryIds.length > 0) {
+      const attemptsRes = await pool.query<DeliveryAttemptDTO>(
+        `
+        SELECT
+          id,
+          delivery_id,
+          attempt_number,
+          started_at,
+          duration_ms,
+          http_status,
+          response_body_snippet,
+          error_message
+        FROM delivery_attempts
+        WHERE delivery_id = ANY($1::uuid[])
+        ORDER BY attempt_number ASC
+        `,
+        [deliveryIds],
+      );
+
+      for (const att of attemptsRes.rows) {
+        const list = attemptsByDelivery.get(att.delivery_id) ?? [];
+        list.push(att);
+        attemptsByDelivery.set(att.delivery_id, list);
+      }
+    }
+
+    const deliveries = deliveriesRes.rows.map((del) => ({
+      ...del,
+      attempts: attemptsByDelivery.get(del.id) ?? [],
+    }));
+
+    return c.json({
+      event: {
+        ...mapEventRow(eventRow),
+        overall_status: deriveOverallStatus(deliveries),
+      },
+      deliveries,
+    });
   });
 
   // --- Deliveries ---
@@ -649,8 +832,11 @@ export function createApiRoutes(pool: DbPool): Hono {
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const res = await pool.query(`${OUTAGE_SELECT_SQL} ${where} ORDER BY o.started_at DESC`, params);
-    return c.json({ outages: res.rows });
+    const res = await pool.query<Record<string, unknown>>(
+      `${OUTAGE_SELECT_SQL} ${where} ORDER BY o.started_at DESC`,
+      params,
+    );
+    return c.json({ outages: res.rows.map(mapOutageRow) });
   });
 
   app.get('/outages/:id', async (c) => {
@@ -659,7 +845,10 @@ export function createApiRoutes(pool: DbPool): Hono {
       return c.json({ error: 'Invalid outage ID' }, 400);
     }
 
-    const outageRes = await pool.query(`${OUTAGE_SELECT_SQL} WHERE o.id = $1`, [id]);
+    const outageRes = await pool.query<Record<string, unknown>>(
+      `${OUTAGE_SELECT_SQL} WHERE o.id = $1`,
+      [id],
+    );
     const outage = outageRes.rows[0];
     if (!outage) {
       return c.json({ error: 'Outage not found' }, 404);
@@ -684,7 +873,7 @@ export function createApiRoutes(pool: DbPool): Hono {
       [id],
     );
 
-    return c.json({ outage, deliveries: deliveriesRes.rows });
+    return c.json({ outage: mapOutageRow(outage), deliveries: deliveriesRes.rows });
   });
 
   app.post('/outages/:id/replay', async (c) => {
@@ -733,7 +922,10 @@ export function createApiRoutes(pool: DbPool): Hono {
       return c.json({ error: 'Invalid simulate payload', details: parsed.error.flatten() }, 400);
     }
 
-    const webhook = generateSimulatedWebhook(parsed.data.source as SourceSlug, 0);
+    const webhook = generateSimulatedWebhook(
+      parsed.data.source as SourceSlug,
+      nextSimulatorIndex(),
+    );
     try {
       const result = await ingestEvent(pool, webhook);
       return c.json(result, 202);
@@ -751,7 +943,9 @@ export function createApiRoutes(pool: DbPool): Hono {
     }
 
     const { source, count } = parsed.data;
-    const webhooks = Array.from({ length: count }, (_, i) => generateSimulatedWebhook(source, i));
+    const webhooks = Array.from({ length: count }, () =>
+      generateSimulatedWebhook(source, nextSimulatorIndex()),
+    );
 
     try {
       const results = await Promise.all(webhooks.map((w) => ingestEvent(pool, w)));

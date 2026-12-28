@@ -41,7 +41,10 @@ export function loadConfig(overrides: Partial<EngineConfig> = {}): EngineConfig 
       overrides.publicUrl ??
       process.env['ENGINE_PUBLIC_URL'] ??
       `http://localhost:${port}`,
-    corsOrigin: overrides.corsOrigin ?? process.env['CORS_ORIGIN'] ?? 'http://localhost:3000',
+    corsOrigin:
+      overrides.corsOrigin ??
+      process.env['CORS_ORIGIN'] ??
+      'http://localhost:3000,http://127.0.0.1:3000',
     workerEnabled: overrides.workerEnabled ?? parseBoolEnv('WORKER_ENABLED', true),
     workerPollIntervalMs:
       overrides.workerPollIntervalMs ?? parseIntEnv('WORKER_POLL_INTERVAL_MS', 250),
