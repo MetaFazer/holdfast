@@ -2,7 +2,7 @@
 
 import type { DestinationDTO, DestinationMockMode, SourceSlug } from '@holdfast/shared';
 import { ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SIMULATOR_MODES } from '@/lib/format';
 
 interface SimulatorDockProps {
@@ -18,9 +18,15 @@ export function SimulatorDock({
   onSendSingle,
   onSendBurst,
 }: SimulatorDockProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [isOpen, setIsOpen] = useState(true);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (window.innerWidth < 768) {
+      setIsOpen(false);
+    }
+  }, []);
 
   const flashStatus = (msg: string) => {
     setStatusMessage(msg);
@@ -76,22 +82,22 @@ export function SimulatorDock({
 
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={() => setIsOpen((open) => !open)}
             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-secondary hover:bg-canvas hover:text-ink"
           >
-            {collapsed ? (
+            {isOpen ? (
               <>
-                Show <ChevronUp className="h-3.5 w-3.5" />
+                Hide <ChevronDown className="h-3.5 w-3.5" />
               </>
             ) : (
               <>
-                Hide <ChevronDown className="h-3.5 w-3.5" />
+                Show <ChevronUp className="h-3.5 w-3.5" />
               </>
             )}
           </button>
         </div>
 
-        {!collapsed && (
+        {isOpen && (
           <div className="mt-2 flex flex-col gap-2.5 pb-1 xl:flex-row xl:items-center xl:justify-between">
             {/* Destination mode toggles */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -124,11 +130,10 @@ export function SimulatorDock({
                               type="button"
                               disabled={pendingAction !== null}
                               onClick={() => handleMode(dest, item.mode, item.label)}
-                              className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11.5px] font-medium transition-colors disabled:opacity-60 ${
-                                isActive
-                                  ? item.activeClass
-                                  : 'border-border bg-surface text-ink hover:bg-canvas'
-                              }`}
+                              className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11.5px] font-medium transition-colors disabled:opacity-60 ${isActive
+                                ? item.activeClass
+                                : 'border-border bg-surface text-ink hover:bg-canvas'
+                                }`}
                             >
                               {item.label}
                               {isPending ? (

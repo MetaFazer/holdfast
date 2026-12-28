@@ -18,3 +18,11 @@
   - In the Event Inspector, the `Raw Headers` button wrapped awkwardly onto a second row by itself under `Replay Event` and `Copy Raw JSON`.
   - `npm install` flagged `next@15.1.6` for a security CVE that could block Vercel deploys later.
 - **How I fixed it:** Had the agent update `seed.ts` to re-enable both default destinations, make the simulator dock respect `enabled`, vary simulator payloads (emails, order IDs, amounts, larger JSON), move `Payload | Headers` into the JSON viewer header, and bump Next.js to a patched 15.x version.
+
+## A Prompt That Failed and How I Rewrote It
+- **What went wrong:** After testing the Events page at phone width (~390px), the table clipped sideways and the Simulator Dock covered the bottom third of the screen. I asked the agent to make it responsive and collapse the dock on mobile without isolating desktop layout or SSR hydration state. After that pass, clicking `Send Stripe` stopped responding even on desktop (likely a hydration mismatch in `SimulatorDock` or `next build` overwriting `.next` while `dev:web` was still running).
+- **How I fixed it:** Reverted the broken pass, stopped the running Next.js dev server so `.next` wouldn't clash, and rewrote the prompt with strict boundaries: keep the desktop table untouched inside `hidden md:block`, render a separate `md:hidden` stacked card list for mobile, leave all simulator button handlers untouched, and collapse the dock via a mount-only `useEffect` check (`window.innerWidth < 768`) instead of reading `window` during initial state.
+
+## Decisions Made Against AI / Typical Defaults
+- **Postgres-only queue instead of adding Redis:** Kept the backend to a single operational dependency using PostgreSQL `FOR UPDATE SKIP LOCKED` for durable retries and per-destination concurrency isolation rather than introducing Redis/BullMQ.
+- **No decorative UI chrome:** Explicitly barred static status badges, fake latency numbers, and vanity KPI cards in `AGENTS.md` so every pill, counter, and control on screen is backed by live database state.

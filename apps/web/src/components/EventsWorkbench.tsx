@@ -303,31 +303,31 @@ export function EventsWorkbench() {
     count: number;
     activeClass: string;
   }> = [
-    {
-      key: 'all',
-      label: 'All',
-      count: counts.all,
-      activeClass: 'bg-surface border-[#161614] text-ink',
-    },
-    {
-      key: 'needs_attention',
-      label: 'Needs attention',
-      count: counts.needs_attention,
-      activeClass: 'bg-[#FDF2F2] border-[#E7B1B1] text-[#B91C1C]',
-    },
-    {
-      key: 'retrying',
-      label: 'Retrying',
-      count: counts.retrying,
-      activeClass: 'bg-[#FDF6E9] border-[#ECCB93] text-[#B45309]',
-    },
-    {
-      key: 'delivered',
-      label: 'Delivered',
-      count: counts.delivered,
-      activeClass: 'bg-[#EEF7F1] border-[#B7DFC2] text-[#15803D]',
-    },
-  ];
+      {
+        key: 'all',
+        label: 'All',
+        count: counts.all,
+        activeClass: 'bg-surface border-[#161614] text-ink',
+      },
+      {
+        key: 'needs_attention',
+        label: 'Needs attention',
+        count: counts.needs_attention,
+        activeClass: 'bg-[#FDF2F2] border-[#E7B1B1] text-[#B91C1C]',
+      },
+      {
+        key: 'retrying',
+        label: 'Retrying',
+        count: counts.retrying,
+        activeClass: 'bg-[#FDF6E9] border-[#ECCB93] text-[#B45309]',
+      },
+      {
+        key: 'delivered',
+        label: 'Delivered',
+        count: counts.delivered,
+        activeClass: 'bg-[#EEF7F1] border-[#B7DFC2] text-[#15803D]',
+      },
+    ];
 
   const fallbackDetailEvent =
     detailEvent ?? events.find((e) => e.id === selectedEventId) ?? null;
@@ -375,13 +375,13 @@ export function EventsWorkbench() {
                 className="h-9 w-full rounded-md border border-border bg-surface pl-8 pr-8 text-[12.5px] text-ink placeholder:text-secondary focus:border-[#1D4ED8] focus:outline-none"
               />
               {!searchInput && (
-                <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-border bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-secondary">
+                <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-border bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-secondary md:inline-block">
                   /
                 </kbd>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 md:w-auto md:flex-wrap md:overflow-visible md:pb-0">
               {statusPills.map((pill) => {
                 const isActive = statusFilter === pill.key;
                 const baseInactive =
@@ -395,21 +395,20 @@ export function EventsWorkbench() {
                     key={pill.key}
                     type="button"
                     onClick={() => setStatusFilter(pill.key)}
-                    className={`rounded border px-2.5 py-1.5 text-[12px] font-medium transition-colors tabular-nums ${
-                      isActive ? pill.activeClass : baseInactive
-                    }`}
+                    className={`shrink-0 whitespace-nowrap rounded border px-2.5 py-1.5 text-[12px] font-medium transition-colors tabular-nums ${isActive ? pill.activeClass : baseInactive
+                      }`}
                   >
                     {pill.label} ({pill.count})
                   </button>
                 );
               })}
 
-              <div className="relative">
+              <div className="relative shrink-0">
                 <select
                   aria-label="Filter by source"
                   value={sourceFilter}
                   onChange={(e) => setSourceFilter(e.target.value)}
-                  className="h-[32px] appearance-none rounded border border-border bg-surface pl-2.5 pr-7 text-[12px] font-medium text-ink focus:border-[#1D4ED8] focus:outline-none"
+                  className="h-[32px] appearance-none whitespace-nowrap rounded border border-border bg-surface pl-2.5 pr-7 text-[12px] font-medium text-ink focus:border-[#1D4ED8] focus:outline-none"
                 >
                   <option value="all">All sources</option>
                   <option value="stripe">Stripe</option>
@@ -471,9 +470,117 @@ export function EventsWorkbench() {
             </div>
           )}
 
-          {/* Events table */}
+          {/* Events list: stacked cards on mobile (< md), table on desktop (md+) */}
           <div className="overflow-hidden rounded-md border border-border bg-surface">
-            <div className="overflow-x-auto">
+            {/* Mobile-only stacked card list */}
+            <div className="md:hidden">
+              {events.length === 0 ? (
+                <div className="px-4 py-10 text-center text-[13px] text-secondary">
+                  {engineOffline
+                    ? 'Waiting for Holdfast engine to come online…'
+                    : 'No events match this filter. Open the Simulator Dock below to send a webhook.'}
+                </div>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {events.map((ev) => {
+                    const isSelected = ev.id === selectedEventId;
+                    const isChecked = checkedEventIds.has(ev.id);
+                    const amountStr = formatCurrency(ev.amount_cents, ev.currency);
+                    const metaParts = [ev.customer_email, amountStr].filter(
+                      (p): p is string => Boolean(p),
+                    );
+
+                    return (
+                      <li
+                        key={ev.id}
+                        onClick={() => handleRowSelect(ev.id)}
+                        className={`cursor-pointer px-3.5 py-3 transition-colors ${isSelected
+                          ? 'bg-[#EEF4FF]/45 shadow-[inset_3px_0_0_0_#1D4ED8]'
+                          : 'active:bg-canvas/70'
+                          }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="flex shrink-0 items-center"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <input
+                                type="checkbox"
+                                aria-label={`Select event ${ev.external_id ?? ev.id}`}
+                                checked={isChecked}
+                                onChange={() => toggleCheckRow(ev.id)}
+                                className="h-3.5 w-3.5 rounded border-border accent-[#1D4ED8]"
+                              />
+                            </span>
+                            <span
+                              className={`inline-flex shrink-0 rounded border px-1.5 py-0.5 text-[10.5px] font-medium ${sourceBadgeClasses(ev.source_slug)}`}
+                            >
+                              {sourceLabel(ev.source_slug)}
+                            </span>
+                            <span className="truncate text-[12.5px] font-medium text-ink">
+                              {ev.event_type}
+                            </span>
+                          </div>
+
+                          <span
+                            className={`inline-flex shrink-0 rounded border px-1.5 py-0.5 text-[10.5px] font-medium ${statusPillClasses(ev.overall_status)}`}
+                          >
+                            {overallStatusLabel(ev.overall_status)}
+                          </span>
+                        </div>
+
+                        <div className="mt-2 flex items-baseline justify-between gap-2 pl-[22px]">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-mono text-[11.5px] text-ink tabular-nums">
+                              {ev.order_ref ?? ev.external_id ?? ev.id}
+                            </div>
+                            {metaParts.length > 0 && (
+                              <div className="mt-0.5 truncate text-[11.5px] text-secondary tabular-nums">
+                                {metaParts.join(' · ')}
+                              </div>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-mono text-[11px] text-secondary tabular-nums">
+                            {formatTime(ev.received_at)}
+                          </span>
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-[22px]">
+                          {ev.deliveries.map((del) => {
+                            const codeLabel =
+                              del.status === 'delivered'
+                                ? String(del.last_http_status ?? 200)
+                                : del.status === 'retrying'
+                                  ? `retry ${formatCountdown(del.next_attempt_at, nowMs) ?? 'due'}`
+                                  : del.status === 'in_flight'
+                                    ? 'in flight'
+                                    : del.status === 'pending'
+                                      ? 'queued'
+                                      : String(del.last_http_status ?? 'ERR');
+
+                            return (
+                              <span
+                                key={del.id}
+                                className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums ${statusPillClasses(del.status)}`}
+                              >
+                                {del.destination_name}: {codeLabel}
+                              </span>
+                            );
+                          })}
+                          {ev.deliveries.length === 0 && (
+                            <span className="text-[11px] text-secondary">No targets</span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            {/* Desktop table (untouched, md and up) */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[780px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-border bg-canvas/50 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-secondary">
@@ -520,16 +627,14 @@ export function EventsWorkbench() {
                         <tr
                           key={ev.id}
                           onClick={() => handleRowSelect(ev.id)}
-                          className={`group cursor-pointer transition-colors ${
-                            isSelected ? 'bg-[#EEF4FF]/45' : 'hover:bg-canvas/70'
-                          }`}
+                          className={`group cursor-pointer transition-colors ${isSelected ? 'bg-[#EEF4FF]/45' : 'hover:bg-canvas/70'
+                            }`}
                         >
                           <td
-                            className={`relative w-9 px-3 py-3 ${
-                              isSelected
-                                ? 'shadow-[inset_3px_0_0_0_#1D4ED8]'
-                                : ''
-                            }`}
+                            className={`relative w-9 px-3 py-3 ${isSelected
+                              ? 'shadow-[inset_3px_0_0_0_#1D4ED8]'
+                              : ''
+                              }`}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <input

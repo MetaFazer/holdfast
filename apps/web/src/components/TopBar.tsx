@@ -72,11 +72,10 @@ export function TopBar({ activeTab, destinations, engineOffline = false }: TopBa
           <nav className="flex items-center gap-5" aria-label="Primary">
             <Link
               href="/"
-              className={`relative py-2 lg:py-[18px] text-[13px] font-medium transition-colors ${
-                activeTab === 'events'
-                  ? 'text-ink'
-                  : 'text-secondary hover:text-ink'
-              }`}
+              className={`relative py-2 lg:py-[18px] text-[13px] font-medium transition-colors ${activeTab === 'events'
+                ? 'text-ink'
+                : 'text-secondary hover:text-ink'
+                }`}
             >
               Events
               {activeTab === 'events' && (
@@ -85,11 +84,10 @@ export function TopBar({ activeTab, destinations, engineOffline = false }: TopBa
             </Link>
             <Link
               href="/destinations"
-              className={`relative py-2 lg:py-[18px] text-[13px] font-medium transition-colors ${
-                activeTab === 'destinations'
-                  ? 'text-ink'
-                  : 'text-secondary hover:text-ink'
-              }`}
+              className={`relative py-2 lg:py-[18px] text-[13px] font-medium transition-colors ${activeTab === 'destinations'
+                ? 'text-ink'
+                : 'text-secondary hover:text-ink'
+                }`}
             >
               Destinations
               {activeTab === 'destinations' && (
@@ -124,9 +122,9 @@ export function TopBar({ activeTab, destinations, engineOffline = false }: TopBa
             </span>
           )}
 
-          <div className="ml-1 hidden h-6 w-px bg-border sm:block" />
+          <div className="ml-1 hidden h-6 w-px bg-border md:block" />
 
-          <span className="font-mono text-[12px] text-secondary tabular-nums">
+          <span className="hidden font-mono text-[12px] text-secondary tabular-nums md:inline">
             {clock || '--:--:--'}
           </span>
         </div>
