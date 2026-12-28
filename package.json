@@ -7,6 +7,8 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=@holdfast/shared && npm run build --workspace=@holdfast/engine && npm run build --workspace=@holdfast/web",
+    "build:engine": "npm run build --workspace=@holdfast/shared && npm run build --workspace=@holdfast/engine",
+    "start:engine": "npm run build:engine && node apps/engine/dist/index.js",
     "typecheck": "npm run build --workspace=@holdfast/shared && npm run typecheck --workspace=@holdfast/engine && npm run typecheck --workspace=@holdfast/web",
     "dev:engine": "npm run dev --workspace=@holdfast/engine",
     "dev:web": "npm run dev --workspace=@holdfast/web",

@@ -11,9 +11,69 @@ export interface EnginePools {
   closeAll: () => Promise<void>;
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', 'postgres']);
+
+/**
+ * Resolves PostgreSQL SSL options automatically:
+ * - Explicit PGSSL=true|1 forces SSL; PGSSL=false|0 disables it.
+ * - sslmode=disable disables SSL; sslmode=require|verify-*|no-verify enables it.
+ * - Local Docker / loopback / *.internal private hostnames stay non-SSL.
+ * - Hosted remote databases enable SSL with rejectUnauthorized controlled by
+ *   PGSSL_REJECT_UNAUTHORIZED (default false for broad managed-PG compatibility).
+ */
+export function resolveSslConfig(
+  connectionString: string,
+  env: Record<string, string | undefined> = process.env,
+): pg.PoolConfig['ssl'] {
+  const pgssl = env['PGSSL']?.trim().toLowerCase();
+  const rejectUnauthorized =
+    env['PGSSL_REJECT_UNAUTHORIZED']?.trim().toLowerCase() === 'true';
+
+  if (pgssl === 'true' || pgssl === '1') {
+    return { rejectUnauthorized };
+  }
+  if (pgssl === 'false' || pgssl === '0') {
+    return false;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(connectionString);
+  } catch {
+    return false;
+  }
+
+  const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+  if (sslMode === 'disable') {
+    return false;
+  }
+  if (
+    sslMode === 'require' ||
+    sslMode === 'no-verify' ||
+    sslMode === 'verify-ca' ||
+    sslMode === 'verify-full'
+  ) {
+    return { rejectUnauthorized: sslMode === 'verify-full' || sslMode === 'verify-ca' ? true : rejectUnauthorized };
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (
+    !hostname ||
+    LOCAL_HOSTS.has(hostname) ||
+    hostname.endsWith('.internal') ||
+    hostname.endsWith('.local')
+  ) {
+    return false;
+  }
+
+  return { rejectUnauthorized };
+}
+
 export function createPool(connectionString: string, maxConnections = 10): DbPool {
+  const ssl = resolveSslConfig(connectionString);
   return new Pool({
     connectionString,
+    ssl,
     max: maxConnections,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,

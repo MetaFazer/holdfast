@@ -2,10 +2,12 @@ import 'dotenv/config';
 
 export interface EngineConfig {
   databaseUrl: string;
+  host: string;
   port: number;
   publicUrl: string;
   corsOrigin: string;
   workerEnabled: boolean;
+  seedOnStart: boolean;
   workerPollIntervalMs: number;
   workerBatchSize: number;
   workerLeaseBufferMs: number;
@@ -30,12 +32,16 @@ function parseBoolEnv(key: string, fallback: boolean): boolean {
 }
 
 export function loadConfig(overrides: Partial<EngineConfig> = {}): EngineConfig {
-  const port = overrides.port ?? parseIntEnv('ENGINE_PORT', 4000);
+  const port =
+    overrides.port ??
+    (process.env['PORT'] ? parseIntEnv('PORT', 4000) : parseIntEnv('ENGINE_PORT', 4000));
+  const host = overrides.host ?? process.env['HOST'] ?? '0.0.0.0';
   return {
     databaseUrl:
       overrides.databaseUrl ??
       process.env['DATABASE_URL'] ??
       'postgresql://holdfast:holdfast@localhost:5433/holdfast',
+    host,
     port,
     publicUrl:
       overrides.publicUrl ??
@@ -46,6 +52,7 @@ export function loadConfig(overrides: Partial<EngineConfig> = {}): EngineConfig 
       process.env['CORS_ORIGIN'] ??
       'http://localhost:3000,http://127.0.0.1:3000',
     workerEnabled: overrides.workerEnabled ?? parseBoolEnv('WORKER_ENABLED', true),
+    seedOnStart: overrides.seedOnStart ?? parseBoolEnv('SEED_ON_START', true),
     workerPollIntervalMs:
       overrides.workerPollIntervalMs ?? parseIntEnv('WORKER_POLL_INTERVAL_MS', 250),
     workerBatchSize: overrides.workerBatchSize ?? parseIntEnv('WORKER_BATCH_SIZE', 20),

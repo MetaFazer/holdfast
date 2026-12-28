@@ -4,6 +4,7 @@ import {
   getAttemptPositionInCycle,
 } from '@holdfast/shared';
 import { describe, expect, it } from 'vitest';
+import { resolveSslConfig } from './db/pool.js';
 import { extractTriageFields } from './ingest/extract.js';
 
 describe('retry backoff cycle math', () => {
@@ -127,5 +128,32 @@ describe('triage field extraction & search_text', () => {
     expect(fields.customer_email).toBe('dev@copperline.store');
     expect(fields.order_ref).toBe('https://github.com/copperline/storefront/pull/214');
     expect(fields.amount_cents).toBeNull();
+  });
+});
+
+describe('resolveSslConfig', () => {
+  it('keeps local Docker and private internal URLs non-SSL', () => {
+    expect(resolveSslConfig('postgresql://holdfast:holdfast@localhost:5433/holdfast', {})).toBe(false);
+    expect(resolveSslConfig('postgresql://holdfast:holdfast@127.0.0.1:5432/holdfast', {})).toBe(false);
+    expect(resolveSslConfig('postgresql://holdfast:holdfast@postgres:5432/holdfast', {})).toBe(false);
+    expect(resolveSslConfig('postgresql://u:p@postgres.railway.internal:5432/railway', {})).toBe(false);
+  });
+
+  it('enables SSL automatically for hosted remote databases and honors PGSSL / sslmode', () => {
+    expect(resolveSslConfig('postgresql://u:p@db.neon.tech:5432/neondb', {})).toEqual({
+      rejectUnauthorized: false,
+    });
+    expect(resolveSslConfig('postgresql://u:p@localhost:5433/holdfast', { PGSSL: 'true' })).toEqual({
+      rejectUnauthorized: false,
+    });
+    expect(
+      resolveSslConfig('postgresql://u:p@db.neon.tech:5432/neondb', { PGSSL: 'false' }),
+    ).toBe(false);
+    expect(
+      resolveSslConfig('postgresql://u:p@db.neon.tech:5432/neondb?sslmode=disable', {}),
+    ).toBe(false);
+    expect(
+      resolveSslConfig('postgresql://u:p@localhost:5433/holdfast?sslmode=verify-full', {}),
+    ).toEqual({ rejectUnauthorized: true });
   });
 });

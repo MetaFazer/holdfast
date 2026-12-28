@@ -9,10 +9,19 @@ import { createMockRoutes } from './mocks/routes.js';
 export function createApp(pools: EnginePools, config: EngineConfig): Hono {
   const app = new Hono();
 
+  const trimmedOrigin = config.corsOrigin.trim();
+  const allowedOrigins =
+    trimmedOrigin === '*'
+      ? '*'
+      : trimmedOrigin
+          .split(',')
+          .map((s) => s.trim().replace(/\/+$/, ''))
+          .filter(Boolean);
+
   app.use(
     '/api/*',
     cors({
-      origin: config.corsOrigin === '*' ? '*' : config.corsOrigin.split(',').map((s) => s.trim()),
+      origin: allowedOrigins,
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type'],
     }),

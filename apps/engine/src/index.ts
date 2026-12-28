@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { loadConfig } from './config.js';
 import { runMigrations } from './db/migrate.js';
 import { createEnginePools } from './db/pool.js';
+import { seedDatabase } from './seed.js';
 import { DeliveryWorker } from './worker/loop.js';
 
 async function main(): Promise<void> {
@@ -12,6 +13,10 @@ async function main(): Promise<void> {
   const applied = await runMigrations(pools.ingestPool);
   if (applied.length > 0) {
     console.log(`[engine] applied migrations: ${applied.join(', ')}`);
+  }
+
+  if (config.seedOnStart) {
+    await seedDatabase(pools.ingestPool, config.publicUrl, { resetExisting: false });
   }
 
   const app = createApp(pools, config);
@@ -24,9 +29,12 @@ async function main(): Promise<void> {
     {
       fetch: app.fetch,
       port: config.port,
+      hostname: config.host,
     },
     (info) => {
-      console.log(`[engine] listening on http://localhost:${info.port}`);
+      console.log(
+        `[engine] listening on http://${config.host}:${info.port} (publicUrl=${config.publicUrl})`,
+      );
       if (config.workerEnabled) {
         worker.start();
         console.log(`[engine] worker started (id=${worker.workerId})`);
