@@ -6,9 +6,10 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@holdfast/shared && npm run build --workspace=@holdfast/engine",
-    "typecheck": "npm run build --workspace=@holdfast/shared && npm run typecheck --workspace=@holdfast/engine",
+    "build": "npm run build --workspace=@holdfast/shared && npm run build --workspace=@holdfast/engine && npm run build --workspace=@holdfast/web",
+    "typecheck": "npm run build --workspace=@holdfast/shared && npm run typecheck --workspace=@holdfast/engine && npm run typecheck --workspace=@holdfast/web",
     "dev:engine": "npm run dev --workspace=@holdfast/engine",
+    "dev:web": "npm run dev --workspace=@holdfast/web",
     "migrate": "npm run migrate --workspace=@holdfast/engine",
     "seed": "npm run seed --workspace=@holdfast/engine",
     "test": "npm run build --workspace=@holdfast/shared && npm run test --workspace=@holdfast/engine",
