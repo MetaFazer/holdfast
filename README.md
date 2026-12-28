@@ -10,6 +10,22 @@ Built as an npm workspaces monorepo with a PostgreSQL-only queue (`FOR UPDATE SK
 - **Engine API & Worker:** https://holdfastengine-production.up.railway.app
 - **Engine Health Check:** https://holdfastengine-production.up.railway.app/health
 
+## Standout Features
+
+Beyond durable ingest and fan-out, Holdfast adds incident-triage and reliability tooling built specifically for small teams handling real outages:
+
+- **Automatic Outage Grouping & 10-Minute Backfill:** After **3 consecutive outage-eligible failures** on a destination, Holdfast groups failures into a single actionable Outage Banner instead of a noisy log, and automatically backfills unlinked `retrying`/`dead_letter` deliveries from the previous **10 minutes** so the very first drops count toward incident metrics.
+- **Business-Impact Extraction:** Parses incoming webhook payloads to surface **total dollars at risk** and **unique affected customer counts** directly in the outage banner, making blast radius immediately readable.
+- **Smart Recovery (No Premature Resolution):** When a recovering destination starts returning `2xx` on a new live webhook, Holdfast records `destination_recovered_at` and resumes live delivery right away while keeping the outage `open` until the missed backlog is actually replayed.
+- **Throttled Bulk Replay (`5` / `10` / `20 req/s`):** Drains failed backlogs at configurable rates so a freshly recovered service isn't slammed by an instant retry storm, then auto-resolves the outage once all linked deliveries succeed. Also supports standalone single/bulk replay and outage `dismiss`.
+- **Per-Destination Isolation & Crash-Safe Worker Fencing:** Runs purely on PostgreSQL (no Redis/broker dependency) using `FOR UPDATE SKIP LOCKED` leases, per-destination concurrency limits, cycle-relative backoff with `Retry-After` capping, expired-lease reclaim with a final-attempt reaper, and **random startup-UUID fencing tokens** on `(id, locked_by, attempt_count)` so slow targets don't block healthy ones and stale workers can't overwrite newer attempts.
+- **Outbound Idempotency Headers:** Every outbound delivery carries `X-Holdfast-Event-Id`, `X-Holdfast-Delivery-Id`, and `X-Holdfast-Attempt` so downstream handlers can deduplicate retries cleanly.
+- **Trigram Event Search (`pg_trgm`):** Indexes `events.search_text` with a PostgreSQL GIN trigram index for fast partial-match search across ingested webhook history.
+- **Selective Routing & Live `curl` Snippets (`/destinations`):** Each destination subscribes only to the event sources it needs (for example, `Storefront API` vs. `Analytics Service`), paired with copy-ready `curl` commands pointed at the configured engine URL.
+- **Built-In Simulator Dock (`Burst 100 Events`):** Toggle mock destinations between `Healthy`, `Slow`, `Failing`, and `Down`, trigger individual Stripe/Shopify/GitHub webhooks, and fire **100-event bursts** directly from the dashboard to test fan-out isolation and recovery under load.
+- **Event Inspector:** Click any event row to inspect the full delivery attempt timeline alongside raw **`Payload | Headers`**.
+- **Mobile-Responsive Triage UI:** Switches event tables to stacked cards and collapses the Simulator Dock on narrow viewports so outages can be inspected and triaged from a phone.
+
 ## Tech Stack
 
 - **Monorepo:** npm workspaces (`packages/shared`, `apps/engine`, `apps/web`)
@@ -25,10 +41,24 @@ holdfast/
 ├── packages/shared/       # Shared enums, DTOs, retry backoff math
 ├── apps/engine/           # Hono ingest/API server, /mock receivers, SKIP LOCKED worker, migrations, seed
 ├── apps/web/              # Next.js triage desk (Events, Event Inspector, Simulator Dock, Destinations)
-├── ai/prompts.md          # AI workflow notes and post-pass catches
-├── docker-compose.yml     # Local PostgreSQL 16 container on host port 5433
-└── AGENTS.md              # Engineering invariants and UI design rules
+├── ai/
+│   ├── PROMPTS.md         # Curated AI workflow reflections and verbatim prompts
+│   ├── paxel-report.pdf   # Isolated Holdfast Paxel analysis report
+│   └── sessions/          # Raw, unedited coding session transcripts
+├── PRODUCT.md             # Problem statement, triage workflow, and product design
+├── ARCHITECTURE.md        # System diagram, database schema, and failure-mode invariants
+├── AGENTS.md              # Engineering invariants and UI design rules
+└── docker-compose.yml     # Local PostgreSQL 16 container on host port 5433
 ```
+
+## Documentation
+
+- [PRODUCT.md](./PRODUCT.md) — User problem, outage-triage workflow, and product decisions
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — Event lifecycle, schema, `SKIP LOCKED` concurrency, and fencing design
+- [AGENTS.md](./AGENTS.md) — Engineering invariants and UI rules enforced during development
+- [ai/PROMPTS.md](./ai/PROMPTS.md) — 5-section AI workflow reflections and verbatim prompts
+- [ai/paxel-report.pdf](./ai/paxel-report.pdf) — Paxel report generated from the isolated Holdfast session
+- [ai/sessions/](./ai/sessions/) — Raw coding session transcripts
 
 ## Local Setup
 
